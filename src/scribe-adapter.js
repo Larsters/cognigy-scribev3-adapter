@@ -111,7 +111,9 @@ function handle(vg, req, url) {
       log(id, ms(), "start", JSON.stringify({ language: msg.language, sampleRateHz: msg.sampleRateHz, interim: msg.interimResults }),
         "->", built.params.toString());
       try {
+        const tc = Date.now();
         el = await connect(built.url, { "xi-api-key": EL_KEY });
+        ui({ type: "upstream", id, ms: Date.now() - t0, connectMs: Date.now() - tc, host: EL_HOST });
       } catch (e) { vgError(`elevenlabs connect failed: ${e.message}`); return closeAll("upstream connect failed"); }
       el.on("message", (raw) => onEl(raw));
       el.on("close", (code, reason) => {
@@ -143,7 +145,7 @@ function handle(vg, req, url) {
     if (t === "partial_transcript") {
       const text = (m.text || "").trim();
       const p = m.turn_probability ?? null;
-      if (text && (text !== lastPartial || p !== lastP)) { lastP = p; lastPartialAt = Date.now(); ui({ type: "partial", id, ms: Date.now() - t0, text, p }); }
+      if (text && (text !== lastPartial || p !== lastP)) { lastP = p; if (text.replace(/[^\p{L}\p{N}]/gu, "") !== lastPartial.replace(/[^\p{L}\p{N}]/gu, "")) lastPartialAt = Date.now(); ui({ type: "partial", id, ms: Date.now() - t0, text, p }); }
       if (!text || text === lastPartial) return;
       lastPartial = text;
       if (LOG_TEXT) log(id, ms(), "partial:", text, m.turn_probability != null ? `p=${m.turn_probability}` : "");
@@ -181,9 +183,11 @@ server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url, "http://x");
   if (!authorized(req, url)) {
     console.log(new Date().toISOString(), "rejected connection (bad or missing Bearer secret) from", req.socket.remoteAddress);
+    ui({ type: "rejected", reason: "bad or missing Bearer secret" });
     return socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
   }
   const vg = acceptUpgrade(req, socket, head);
+  if (vg) ui({ type: "connected" });
   if (vg) handle(vg, req, url);
 });
 server.listen(PORT, () => console.log(`scribe adapter on :${PORT}  ->  wss://${EL_HOST}  defaults ${JSON.stringify(DEFAULTS)}\nlive UI (this machine only): http://localhost:${PORT}/`));

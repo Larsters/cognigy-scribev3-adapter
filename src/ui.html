@@ -3,132 +3,297 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scribe live · turn prediction</title>
+<title>Scribe v3 Live · turn prediction · live view</title>
 <style>
-  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --fg:#e8eaf0; --mute:#8b93a7; --acc:#7aa2ff; --ok:#4cc38a; --warn:#f2b84b; --bad:#ef6b6b; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ec; --fg:#161a22; --mute:#667085; } }
+  :root {
+    --bg:#0c0e12; --panel:#13161c; --card:#181c24; --line:#262b36; --fg:#e9ecf2; --mute:#8a93a6; --dim:#5d6577;
+    --acc:#7c9cff; --ok:#3fcf8e; --warn:#f5b546; --bad:#f06a6a; --vio:#b58cff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f4f6f9; --panel:#fff; --card:#fff; --line:#e2e6ee; --fg:#141821; --mute:#5f6b80; --dim:#8a94a6; }
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--fg); }
-  header { display:flex; align-items:center; gap:14px; padding:16px 22px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
-  h1 { font-size:17px; margin:0; font-weight:600; }
-  .dot { width:9px; height:9px; border-radius:50%; background:var(--bad); }
-  .dot.on { background:var(--ok); box-shadow:0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
-  .mute { color:var(--mute); font-size:13px; }
-  header .sp { flex:1; }
-  button { background:transparent; color:var(--mute); border:1px solid var(--line); border-radius:8px; padding:6px 12px; cursor:pointer; font:inherit; font-size:13px; }
-  main { max-width:900px; margin:0 auto; padding:20px 22px 80px; display:flex; flex-direction:column-reverse; gap:14px; }
-  .empty { text-align:center; color:var(--mute); padding:60px 0; }
-  .turn { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
-  .turn.live { border-color:var(--acc); }
-  .meta { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
-  .chip { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute); }
-  .chip.state-live { color:var(--acc); border-color:var(--acc); }
-  .chip.state-done { color:var(--ok); border-color:var(--ok); }
-  .chip.state-err  { color:var(--bad); border-color:var(--bad); }
-  .text { font-size:20px; min-height:30px; }
-  .text.partial { color:var(--mute); font-style:italic; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; }
+
+  header { display:flex; align-items:center; gap:14px; padding:14px 22px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .logo { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg, var(--acc), var(--vio)); display:grid; place-items:center; color:#fff; font-weight:700; font-size:13px; }
+  h1 { font-size:15px; margin:0; font-weight:650; letter-spacing:.01em; }
+  .sub { color:var(--mute); font-size:12px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--mute); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--bad); }
+  .dot.on { background:var(--ok); }
+  .dot.live { background:var(--ok); animation:pulse 1.2s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent)} 100%{box-shadow:0 0 0 8px transparent} }
+  .sp { flex:1; }
+  button { background:transparent; color:var(--mute); border:1px solid var(--line); border-radius:8px; padding:5px 11px; cursor:pointer; font:inherit; font-size:12px; }
+  button:hover { color:var(--fg); }
+  button.on { color:var(--acc); border-color:var(--acc); }
+
+  .stats { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; padding:14px 22px; border-bottom:1px solid var(--line); }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .stat .k { font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.06em; }
+  .stat .v { font-size:22px; font-weight:650; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .stat .v small { font-size:12px; color:var(--mute); font-weight:500; }
+
+  .wrap { flex:1; display:grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); min-height:0; }
+  .col { min-height:0; display:flex; flex-direction:column; }
+  .col + .col { border-left:1px solid var(--line); background:var(--panel); }
+  .colhead { display:flex; align-items:center; gap:10px; padding:12px 18px; border-bottom:1px solid var(--line); font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.06em; }
+  .scroll { flex:1; overflow:auto; padding:16px 18px 40px; }
+
+  /* conversation */
+  .empty { color:var(--mute); text-align:center; padding:70px 10px; }
+  .empty b { color:var(--fg); }
+  .callsep { display:flex; align-items:center; gap:10px; color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.08em; margin:18px 0 10px; }
+  .callsep::before, .callsep::after { content:""; flex:1; height:1px; background:var(--line); }
+  .botask { margin:4px 0 8px; color:var(--dim); font-size:12px; display:flex; align-items:center; gap:8px; }
+  .botask .mic { width:18px; height:18px; border-radius:50%; border:1px solid var(--line); display:grid; place-items:center; font-size:10px; }
+  .turn { display:flex; gap:12px; margin-bottom:14px; }
+  .avatar { flex:none; width:34px; height:34px; border-radius:50%; background:color-mix(in srgb, var(--acc) 18%, var(--card)); color:var(--acc); display:grid; place-items:center; font-weight:650; font-size:12px; border:1px solid var(--line); }
+  .bubble { flex:1; background:var(--card); border:1px solid var(--line); border-radius:4px 14px 14px 14px; padding:12px 14px; }
+  .turn.live .bubble { border-color:var(--acc); box-shadow:0 0 0 3px color-mix(in srgb, var(--acc) 15%, transparent); }
+  .turn.err .bubble { border-color:var(--bad); }
+  .bhead { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px; }
+  .chip { font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute); white-space:nowrap; }
+  .chip.live { color:var(--acc); border-color:var(--acc); }
+  .chip.ok { color:var(--ok); border-color:var(--ok); }
+  .chip.warn { color:var(--warn); border-color:var(--warn); }
+  .chip.bad { color:var(--bad); border-color:var(--bad); }
+  .utt { font-size:19px; line-height:1.4; min-height:27px; }
+  .utt.partial { color:var(--mute); }
+  .utt.partial::after { content:"▍"; color:var(--acc); animation:blink 1s steps(1) infinite; margin-left:2px; }
+  @keyframes blink { 50% { opacity:0 } }
+  .utt .w-new { background:color-mix(in srgb, var(--acc) 22%, transparent); border-radius:3px; transition:background 1.2s; }
   .prob { display:flex; align-items:center; gap:10px; margin-top:12px; }
-  .bar { flex:1; height:10px; background:var(--line); border-radius:6px; position:relative; overflow:hidden; }
-  .bar i { position:absolute; inset:0 auto 0 0; background:var(--acc); border-radius:6px; transition:width .15s; }
+  .prob .lbl { font-size:11px; color:var(--mute); white-space:nowrap; }
+  .bar { flex:1; height:8px; background:var(--line); border-radius:6px; position:relative; overflow:hidden; }
+  .bar i { position:absolute; inset:0 auto 0 0; width:0; background:var(--acc); border-radius:6px; transition:width .18s, background .18s; }
   .bar b { position:absolute; top:-3px; bottom:-3px; left:90%; width:2px; background:var(--warn); }
-  .pv { font-variant-numeric:tabular-nums; width:48px; text-align:right; font-size:13px; color:var(--mute); }
-  svg.spark { width:100%; height:46px; margin-top:10px; display:block; }
-  .final { margin-top:12px; padding-top:12px; border-top:1px dashed var(--line); }
-  .final .lbl { font-size:12px; color:var(--ok); text-transform:uppercase; letter-spacing:.06em; }
-  .final .t { font-size:20px; font-weight:600; margin-top:2px; }
-  .final .why { font-size:13px; color:var(--mute); margin-top:4px; }
-  .err { color:var(--bad); font-size:13px; margin-top:8px; }
+  .pv { font:12px var(--mono); width:40px; text-align:right; color:var(--mute); }
+  svg.spark { width:100%; height:52px; margin-top:8px; display:block; overflow:visible; }
+  .final { margin-top:10px; display:flex; gap:10px; align-items:flex-start; }
+  .final .arrow { color:var(--ok); font-weight:700; margin-top:1px; }
+  .final .why { font-size:12px; color:var(--mute); }
+  .final .why b { color:var(--fg); font-weight:600; }
+  .errmsg { color:var(--bad); font-size:13px; margin-top:8px; }
+
+  /* log */
+  .log { font:12px/1.55 var(--mono); }
+  .row { display:grid; grid-template-columns: 78px 54px 74px 1fr; gap:8px; padding:3px 6px; border-radius:6px; }
+  .row:hover { background:color-mix(in srgb, var(--line) 50%, transparent); }
+  .row .t { color:var(--dim); }
+  .row .id { color:var(--dim); }
+  .row .ty { font-weight:600; }
+  .row .m { color:var(--fg); word-break:break-word; }
+  .ty.connected, .ty.upstream { color:var(--vio); }
+  .ty.start, .ty.ready { color:var(--acc); }
+  .ty.partial { color:var(--mute); font-weight:500; }
+  .ty.commit { color:var(--ok); }
+  .ty.close { color:var(--dim); }
+  .ty.error, .ty.rejected { color:var(--bad); }
+  .filters { display:flex; gap:6px; margin-left:auto; text-transform:none; letter-spacing:0; }
+
+  footer { padding:8px 22px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; display:flex; gap:16px; background:var(--panel); }
+  @media (max-width: 980px) { .wrap { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(3,1fr); } .col + .col { border-left:0; border-top:1px solid var(--line); max-height:40vh; } }
 </style>
 </head>
 <body>
 <header>
-  <span class="dot" id="dot"></span>
-  <h1>Scribe live · turn prediction</h1>
-  <span class="mute" id="status">connecting…</span>
+  <div class="brand">
+    <div class="logo">S3</div>
+    <div><h1>Scribe v3 Live · turn prediction</h1><div class="sub">Cognigy Voice Gateway → adapter → ElevenLabs</div></div>
+  </div>
+  <span class="pill"><span class="dot" id="dot"></span><span id="status">connecting…</span></span>
+  <span class="pill" id="cfg">config: –</span>
   <span class="sp"></span>
+  <button id="follow" class="on" title="Auto-scroll to newest">Follow</button>
   <button id="clear">Clear</button>
 </header>
-<main id="list"><div class="empty" id="empty">Waiting for a call… Each time the bot listens, a turn appears here.</div></main>
-<script>
-const list = document.getElementById("list");
-const turns = new Map();
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
-const fmt = (ms) => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
 
-function card(id) {
-  let t = turns.get(id);
+<section class="stats">
+  <div class="stat"><div class="k">Active</div><div class="v" id="s-active">0</div></div>
+  <div class="stat"><div class="k">Turns</div><div class="v" id="s-turns">0</div></div>
+  <div class="stat"><div class="k">Ended by turn prediction</div><div class="v" id="s-tp">–</div></div>
+  <div class="stat"><div class="k">Median commit after last new word</div><div class="v" id="s-lat">–</div></div>
+  <div class="stat"><div class="k">ElevenLabs connect</div><div class="v" id="s-conn">–</div></div>
+  <div class="stat"><div class="k">Audio streamed</div><div class="v" id="s-audio">0<small> s</small></div></div>
+</section>
+
+<div class="wrap">
+  <div class="col">
+    <div class="colhead">Conversation · what the caller said</div>
+    <div class="scroll" id="conv"><div class="empty" id="empty"><b>Waiting for a call…</b><br>Each time the bot listens, the caller's turn appears here live.</div></div>
+  </div>
+  <div class="col">
+    <div class="colhead">Event log
+      <div class="filters">
+        <button class="on" data-f="partial">partials</button>
+        <button class="on" data-f="conn">connections</button>
+      </div>
+    </div>
+    <div class="scroll log" id="log"></div>
+  </div>
+</div>
+<footer><span>Localhost only. Transcripts are personal data: don't screen-share real customer calls.</span><span class="sp"></span><span id="clock"></span></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const conv = $("conv"), logEl = $("log");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const sec = (ms) => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+const hhmmss = (t) => new Date(t).toLocaleTimeString([], { hour12:false }) + "." + String(new Date(t).getMilliseconds()).padStart(3,"0").slice(0,2);
+
+const turns = new Map();
+const stats = { turns:0, tp:0, fb:0, lats:[], conns:[], audio:0, active:new Set() };
+let lastTurnAt = 0, follow = true;
+const show = { partial:true, conn:true };
+
+function stick(el) { if (follow) el.scrollTop = el.scrollHeight; }
+
+function renderStats() {
+  $("s-active").textContent = stats.active.size;
+  $("dot").className = "dot " + (stats.active.size ? "live" : (es && es.readyState === 1 ? "on" : ""));
+  $("s-turns").textContent = stats.turns;
+  const n = stats.tp + stats.fb;
+  $("s-tp").innerHTML = n ? `${stats.tp}<small> / ${n}</small>` : "–";
+  if (stats.lats.length) { const a = [...stats.lats].sort((x,y)=>x-y); $("s-lat").innerHTML = `${(a[Math.floor(a.length/2)]/1000).toFixed(2)}<small> s</small>`; }
+  if (stats.conns.length) $("s-conn").innerHTML = `${Math.round(stats.conns.reduce((a,b)=>a+b,0)/stats.conns.length)}<small> ms</small>`;
+  $("s-audio").innerHTML = `${stats.audio.toFixed(0)}<small> s</small>`;
+}
+
+function logRow(ev, msg, kind) {
+  const r = document.createElement("div");
+  r.className = "row"; r.dataset.kind = kind || ev.type;
+  r.innerHTML = `<span class="t">${hhmmss(ev.at)}</span><span class="id">${esc(ev.id || "")}</span><span class="ty ${ev.type}">${ev.type}</span><span class="m">${msg}</span>`;
+  if ((r.dataset.kind === "partial" && !show.partial) || (r.dataset.kind === "conn" && !show.conn)) r.style.display = "none";
+  logEl.appendChild(r); stick(logEl);
+}
+
+function turnCard(ev) {
+  let t = turns.get(ev.id);
   if (t) return t;
-  document.getElementById("empty")?.remove();
-  const el = document.createElement("section");
+  $("empty")?.remove();
+  if (!lastTurnAt || ev.at - lastTurnAt > 45000) conv.insertAdjacentHTML("beforeend", `<div class="callsep">call · ${new Date(ev.at).toLocaleTimeString([], {hour12:false})}</div>`);
+  lastTurnAt = ev.at;
+  const n = ++stats.turns;
+  conv.insertAdjacentHTML("beforeend", `<div class="botask"><span class="mic">🎙</span>bot is listening · turn ${n}</div>`);
+  const el = document.createElement("div");
   el.className = "turn live";
-  el.innerHTML = `
-    <div class="meta"><span class="chip state-live" data-k="state">listening</span><span class="chip" data-k="model">…</span><span class="chip" data-k="cfg"></span><span class="chip">turn ${esc(id)}</span></div>
-    <div class="text partial" data-k="text">…</div>
-    <div class="prob"><span class="mute" style="font-size:12px">end-of-turn probability</span><div class="bar"><i data-k="bar" style="width:0"></i><b title="commit threshold 0.9"></b></div><span class="pv" data-k="pv">–</span></div>
-    <svg class="spark" viewBox="0 0 300 46" preserveAspectRatio="none" data-k="spark"></svg>
-    <div data-k="final"></div><div data-k="err"></div>`;
-  list.appendChild(el);
-  t = { el, pts: [], q: (k) => el.querySelector(`[data-k="${k}"]`) };
-  turns.set(id, t);
+  el.innerHTML = `<div class="avatar">C</div><div class="bubble">
+      <div class="bhead"><span class="chip live" data-k="state">listening</span><span class="chip" data-k="model">…</span><span class="chip" data-k="cfg"></span><span class="chip" data-k="dur" hidden></span></div>
+      <div class="utt partial" data-k="utt"></div>
+      <div class="prob"><span class="lbl">end of turn</span><div class="bar"><i data-k="bar"></i><b title="commit at 0.9"></b></div><span class="pv" data-k="pv">–</span></div>
+      <svg class="spark" viewBox="0 0 400 52" preserveAspectRatio="none" data-k="spark"></svg>
+      <div data-k="final"></div><div data-k="err"></div></div>`;
+  conv.appendChild(el); stick(conv);
+  t = { el, pts:[], q:(k) => el.querySelector(`[data-k="${k}"]`), text:"" };
+  turns.set(ev.id, t); stats.active.add(ev.id);
   return t;
 }
 
 function spark(t) {
-  const svg = t.q("spark"), pts = t.pts;
-  if (pts.length < 1) return;
-  const maxMs = Math.max(pts[pts.length - 1].ms, 1000), minMs = pts[0].ms;
-  const x = (ms) => ((ms - minMs) / Math.max(maxMs - minMs, 1)) * 300;
-  const y = (p) => 44 - p * 42;
-  const d = pts.map((pt, i) => `${i ? "L" : "M"}${x(pt.ms).toFixed(1)},${y(pt.p).toFixed(1)}`).join(" ");
-  svg.innerHTML = `<line x1="0" x2="300" y1="${y(0.9)}" y2="${y(0.9)}" stroke="var(--warn)" stroke-dasharray="3 3" stroke-width="1"/>
-    <path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  const pts = t.pts; if (!pts.length) return;
+  const W = 400, H = 52, x0 = pts[0].ms, x1 = Math.max(pts[pts.length-1].ms, x0 + 1500);
+  const x = (ms) => ((ms - x0) / (x1 - x0)) * W, y = (p) => H - 4 - p * (H - 8);
+  const line = pts.map((p,i) => `${i?"L":"M"}${x(p.ms).toFixed(1)},${y(p.p).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(pts[pts.length-1].ms).toFixed(1)},${H} L0,${H} Z`;
+  const last = pts[pts.length-1];
+  t.q("spark").innerHTML = `
+    <defs><linearGradient id="g${t.el.dataset.n||0}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".35"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="${W}" y1="${y(.9)}" y2="${y(.9)}" stroke="var(--warn)" stroke-dasharray="4 4" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    <path d="${area}" fill="url(#g${t.el.dataset.n||0})"/>
+    <path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <circle cx="${x(last.ms)}" cy="${y(last.p)}" r="3.5" fill="${last.p >= .9 ? "var(--ok)" : "var(--acc)"}"/>`;
+}
+
+function setUtt(t, text) {
+  const el = t.q("utt");
+  // highlight the words that are new since the previous partial
+  const prev = t.text; t.text = text;
+  if (prev && text.startsWith(prev)) el.innerHTML = esc(prev) + `<span class="w-new">${esc(text.slice(prev.length))}</span>`;
+  else el.textContent = text;
+  setTimeout(() => el.querySelectorAll(".w-new").forEach((s) => s.classList.remove("w-new")), 50);
 }
 
 function on(ev) {
-  if (ev.type === "start") {
-    const t = card(ev.id);
-    const p = ev.params || {};
-    t.q("model").textContent = p.model_id || "?";
-    t.q("cfg").textContent = `${p.commit_strategy || "?"} · ${p.language_code || ev.language || ""} · ${ev.rate / 1000} kHz` + (p.vad_silence_threshold_secs ? ` · silence fallback ${p.vad_silence_threshold_secs}s` : "");
-  } else if (ev.type === "ready") {
-    const t = card(ev.id);
-    if (ev.vadSecs != null && !t.q("cfg").textContent.includes("fallback")) t.q("cfg").textContent += ` · silence fallback ${ev.vadSecs}s`;
-  } else if (ev.type === "partial") {
-    const t = card(ev.id);
-    t.q("text").textContent = ev.text;
-    if (ev.p != null) {
-      t.q("bar").style.width = (ev.p * 100).toFixed(0) + "%";
-      t.q("bar").style.background = ev.p >= 0.9 ? "var(--ok)" : "var(--acc)";
-      t.q("pv").textContent = ev.p.toFixed(2);
-      t.pts.push({ ms: ev.ms, p: ev.p }); spark(t);
-    }
-  } else if (ev.type === "commit") {
-    const t = card(ev.id);
-    const why = ev.p != null && ev.p >= 0.9 ? "turn prediction (p ≥ 0.9)" : "silence fallback / flush";
-    t.q("text").style.display = "none";
-    t.q("final").innerHTML = `<div class="final"><div class="lbl">Final → Cognigy</div><div class="t">${esc(ev.text)}</div>
-      <div class="why">committed ${fmt(ev.sinceLastPartialMs)} after the last transcript update · last p = ${ev.p == null ? "–" : ev.p.toFixed(2)} · likely by ${why}</div></div>`;
-    t.q("state").textContent = "committed"; t.q("state").className = "chip state-done";
-    t.el.classList.remove("live");
-  } else if (ev.type === "error") {
-    const t = card(ev.id);
-    t.q("err").innerHTML = `<div class="err">⚠ ${esc(ev.msg)}</div>`;
-    t.q("state").textContent = "error"; t.q("state").className = "chip state-err";
-  } else if (ev.type === "close") {
-    const t = turns.get(ev.id); if (!t) return;
-    t.el.classList.remove("live");
-    if (t.q("state").textContent === "listening") { t.q("state").textContent = "closed, no speech"; t.q("state").className = "chip"; }
-    t.q("model").insertAdjacentHTML("afterend", `<span class="chip">${ev.audioSecs}s audio</span>`);
+  switch (ev.type) {
+    case "connected": logRow(ev, "Voice Gateway connected (secret ok)", "conn"); break;
+    case "rejected": logRow(ev, `connection rejected: ${esc(ev.reason)}`, "conn"); break;
+    case "start": {
+      const t = turnCard(ev), p = ev.params || {};
+      t.q("model").textContent = p.model_id || "?";
+      const fb = p.vad_silence_threshold_secs ? ` · fallback ${p.vad_silence_threshold_secs}s` : "";
+      t.q("cfg").textContent = `${p.commit_strategy} · ${p.language_code} · ${ev.rate/1000} kHz${fb}`;
+      $("cfg").textContent = `${p.model_id} · ${p.commit_strategy} · ${p.language_code}${fb}`;
+      logRow(ev, `recognition start · ${esc(ev.language)} · ${ev.rate} Hz → ${esc(p.model_id)} / ${esc(p.commit_strategy)}${esc(fb)}`);
+      break; }
+    case "upstream": stats.conns.push(ev.connectMs); logRow(ev, `ElevenLabs socket open in ${ev.connectMs} ms (${esc(ev.host)})`, "conn"); break;
+    case "ready": {
+      const t = turnCard(ev);
+      if (ev.vadSecs != null && !/fallback/.test(t.q("cfg").textContent)) t.q("cfg").textContent += ` · fallback ${ev.vadSecs}s`;
+      logRow(ev, `session started · ${esc(ev.model)} · silence fallback ${ev.vadSecs}s · ready after ${ev.ms} ms`);
+      break; }
+    case "partial": {
+      const t = turnCard(ev);
+      setUtt(t, ev.text);
+      if (ev.p != null) {
+        const bar = t.q("bar"); bar.style.width = (ev.p*100).toFixed(0) + "%"; bar.style.background = ev.p >= .9 ? "var(--ok)" : ev.p >= .5 ? "var(--warn)" : "var(--acc)";
+        t.q("pv").textContent = ev.p.toFixed(2);
+        t.pts.push({ ms: ev.ms, p: ev.p }); spark(t);
+      }
+      logRow(ev, `${ev.p == null ? "" : `<span style="color:var(--acc)">p=${ev.p.toFixed(2)}</span> `}${esc(ev.text)}`, "partial");
+      break; }
+    case "commit": {
+      const t = turnCard(ev);
+      const byTp = ev.p != null && ev.p >= .9;
+      byTp ? stats.tp++ : stats.fb++;
+      if (ev.sinceLastPartialMs != null) stats.lats.push(ev.sinceLastPartialMs);
+      const u = t.q("utt"); u.classList.remove("partial"); u.textContent = ev.text;
+      t.q("final").innerHTML = `<div class="final"><span class="arrow">→</span><div class="why">sent to Cognigy as final · committed <b>${sec(ev.sinceLastPartialMs)}</b> after the last new word · p = ${ev.p == null ? "–" : ev.p.toFixed(2)}</div></div>`;
+      const st = t.q("state"); st.textContent = byTp ? "turn prediction" : "silence fallback"; st.className = "chip " + (byTp ? "ok" : "warn");
+      t.el.classList.remove("live");
+      logRow(ev, `<b>FINAL</b> “${esc(ev.text)}” · ${byTp ? "turn prediction" : "silence fallback / flush"} · +${ev.sinceLastPartialMs ?? "–"} ms`);
+      break; }
+    case "error": {
+      const t = turnCard(ev); t.el.classList.add("err"); t.el.classList.remove("live");
+      t.q("err").innerHTML = `<div class="errmsg">⚠ ${esc(ev.msg)}</div>`;
+      const st = t.q("state"); st.textContent = "error"; st.className = "chip bad";
+      logRow(ev, esc(ev.msg));
+      break; }
+    case "close": {
+      stats.active.delete(ev.id); stats.audio += ev.audioSecs || 0;
+      const t = turns.get(ev.id);
+      if (t) {
+        t.el.classList.remove("live");
+        const d = t.q("dur"); d.hidden = false; d.textContent = `${ev.audioSecs}s audio`;
+        if (t.q("state").textContent === "listening") { t.q("state").textContent = "no speech"; t.q("state").className = "chip"; t.q("utt").classList.remove("partial"); t.q("utt").innerHTML = `<span style="color:var(--dim);font-size:14px">(caller said nothing)</span>`; }
+      }
+      logRow(ev, `closed · ${esc(ev.why)} · ${ev.audioSecs}s audio`, "conn");
+      break; }
   }
+  renderStats();
 }
 
+let es;
 function connect() {
-  const es = new EventSource("/events");
-  es.onopen = () => { document.getElementById("dot").classList.add("on"); document.getElementById("status").textContent = "connected to adapter"; };
-  es.onerror = () => { document.getElementById("dot").classList.remove("on"); document.getElementById("status").textContent = "adapter not reachable, retrying…"; };
+  es = new EventSource("/events");
+  es.onopen = () => { $("status").textContent = "connected to adapter"; renderStats(); };
+  es.onerror = () => { $("status").textContent = "adapter not reachable, retrying…"; $("dot").className = "dot"; };
   es.onmessage = (m) => on(JSON.parse(m.data));
 }
-document.getElementById("clear").onclick = () => { turns.clear(); list.innerHTML = '<div class="empty" id="empty">Cleared. Waiting for the next turn…</div>'; };
+$("clear").onclick = () => {
+  turns.clear(); Object.assign(stats, { turns:0, tp:0, fb:0, lats:[], conns:[], audio:0, active:new Set() }); lastTurnAt = 0;
+  conv.innerHTML = '<div class="empty" id="empty"><b>Cleared.</b><br>Waiting for the next turn…</div>'; logEl.innerHTML = ""; renderStats();
+};
+$("follow").onclick = (e) => { follow = !follow; e.target.classList.toggle("on", follow); };
+document.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => {
+  const k = b.dataset.f; show[k] = !show[k]; b.classList.toggle("on", show[k]);
+  logEl.querySelectorAll(`.row[data-kind="${k}"]`).forEach((r) => r.style.display = show[k] ? "" : "none");
+});
+setInterval(() => $("clock").textContent = new Date().toLocaleTimeString([], { hour12:false }), 1000);
 connect();
 </script>
 </body>

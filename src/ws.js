@@ -11,11 +11,13 @@ const MAX_MESSAGE = 16 * 1024 * 1024;
 
 export class Conn extends EventEmitter {
   // events: "message" (data: Buffer|string, isBinary), "close" (code, reason), "error"
-  constructor(socket, { mask }) {
+  constructor(socket, { mask, head }) {
     super();
     this.socket = socket;
     this.mask = mask; // clients must mask, servers must not
-    this.buf = Buffer.alloc(0);
+    // Bytes that came with the handshake go first in the buffer, so later socket data is appended
+    // after them (in order). drain() parses them once the caller has attached its listeners.
+    this.buf = head?.length ? Buffer.from(head) : Buffer.alloc(0);
     this.frags = [];
     this.fragOp = 0;
     this.closed = false;
@@ -26,6 +28,8 @@ export class Conn extends EventEmitter {
   }
 
   get open() { return !this.closed; }
+
+  drain() { if (!this.closed && this.buf.length) this.#onData(Buffer.alloc(0)); }
 
   send(data) {
     if (this.closed) return;
@@ -122,8 +126,8 @@ export function acceptUpgrade(req, socket, head) {
     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
     `Sec-WebSocket-Accept: ${accept}\r\n` + (proto ? `Sec-WebSocket-Protocol: ${proto}\r\n` : "") + "\r\n",
   );
-  const conn = new Conn(socket, { mask: false });
-  if (head?.length) setImmediate(() => socket.emit("data", head));
+  const conn = new Conn(socket, { mask: false, head });
+  setImmediate(() => conn.drain());
   return conn;
 }
 
@@ -140,11 +144,11 @@ export function connect(url, headers = {}, timeoutMs = 10000) {
     req.on("upgrade", (res, socket, head) => {
       const expect = crypto.createHash("sha1").update(key + GUID).digest("base64");
       if (res.headers["sec-websocket-accept"] !== expect) { socket.destroy(); return reject(new Error("bad accept header")); }
-      const conn = new Conn(socket, { mask: true });
+      // Handshake leftovers (e.g. an immediate error + close) are queued in order and parsed after
+      // the caller has attached listeners, otherwise they would be lost or overtaken by later data.
+      const conn = new Conn(socket, { mask: true, head });
       resolve(conn);
-      // Bytes that arrived with the handshake (e.g. an immediate error + close) must wait until the
-      // caller has attached listeners, otherwise they are lost.
-      if (head?.length) setImmediate(() => socket.emit("data", head));
+      setImmediate(() => conn.drain());
     });
     req.on("response", (res) => {
       let body = "";
