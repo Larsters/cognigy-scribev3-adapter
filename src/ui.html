@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scribe live · turn prediction</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --fg:#e8eaf0; --mute:#8b93a7; --acc:#7aa2ff; --ok:#4cc38a; --warn:#f2b84b; --bad:#ef6b6b; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ec; --fg:#161a22; --mute:#667085; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; align-items:center; gap:14px; padding:16px 22px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  h1 { font-size:17px; margin:0; font-weight:600; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--bad); }
+  .dot.on { background:var(--ok); box-shadow:0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
+  .mute { color:var(--mute); font-size:13px; }
+  header .sp { flex:1; }
+  button { background:transparent; color:var(--mute); border:1px solid var(--line); border-radius:8px; padding:6px 12px; cursor:pointer; font:inherit; font-size:13px; }
+  main { max-width:900px; margin:0 auto; padding:20px 22px 80px; display:flex; flex-direction:column-reverse; gap:14px; }
+  .empty { text-align:center; color:var(--mute); padding:60px 0; }
+  .turn { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+  .turn.live { border-color:var(--acc); }
+  .meta { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .chip { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute); }
+  .chip.state-live { color:var(--acc); border-color:var(--acc); }
+  .chip.state-done { color:var(--ok); border-color:var(--ok); }
+  .chip.state-err  { color:var(--bad); border-color:var(--bad); }
+  .text { font-size:20px; min-height:30px; }
+  .text.partial { color:var(--mute); font-style:italic; }
+  .prob { display:flex; align-items:center; gap:10px; margin-top:12px; }
+  .bar { flex:1; height:10px; background:var(--line); border-radius:6px; position:relative; overflow:hidden; }
+  .bar i { position:absolute; inset:0 auto 0 0; background:var(--acc); border-radius:6px; transition:width .15s; }
+  .bar b { position:absolute; top:-3px; bottom:-3px; left:90%; width:2px; background:var(--warn); }
+  .pv { font-variant-numeric:tabular-nums; width:48px; text-align:right; font-size:13px; color:var(--mute); }
+  svg.spark { width:100%; height:46px; margin-top:10px; display:block; }
+  .final { margin-top:12px; padding-top:12px; border-top:1px dashed var(--line); }
+  .final .lbl { font-size:12px; color:var(--ok); text-transform:uppercase; letter-spacing:.06em; }
+  .final .t { font-size:20px; font-weight:600; margin-top:2px; }
+  .final .why { font-size:13px; color:var(--mute); margin-top:4px; }
+  .err { color:var(--bad); font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>Scribe live · turn prediction</h1>
+  <span class="mute" id="status">connecting…</span>
+  <span class="sp"></span>
+  <button id="clear">Clear</button>
+</header>
+<main id="list"><div class="empty" id="empty">Waiting for a call… Each time the bot listens, a turn appears here.</div></main>
+<script>
+const list = document.getElementById("list");
+const turns = new Map();
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const fmt = (ms) => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+
+function card(id) {
+  let t = turns.get(id);
+  if (t) return t;
+  document.getElementById("empty")?.remove();
+  const el = document.createElement("section");
+  el.className = "turn live";
+  el.innerHTML = `
+    <div class="meta"><span class="chip state-live" data-k="state">listening</span><span class="chip" data-k="model">…</span><span class="chip" data-k="cfg"></span><span class="chip">turn ${esc(id)}</span></div>
+    <div class="text partial" data-k="text">…</div>
+    <div class="prob"><span class="mute" style="font-size:12px">end-of-turn probability</span><div class="bar"><i data-k="bar" style="width:0"></i><b title="commit threshold 0.9"></b></div><span class="pv" data-k="pv">–</span></div>
+    <svg class="spark" viewBox="0 0 300 46" preserveAspectRatio="none" data-k="spark"></svg>
+    <div data-k="final"></div><div data-k="err"></div>`;
+  list.appendChild(el);
+  t = { el, pts: [], q: (k) => el.querySelector(`[data-k="${k}"]`) };
+  turns.set(id, t);
+  return t;
+}
+
+function spark(t) {
+  const svg = t.q("spark"), pts = t.pts;
+  if (pts.length < 1) return;
+  const maxMs = Math.max(pts[pts.length - 1].ms, 1000), minMs = pts[0].ms;
+  const x = (ms) => ((ms - minMs) / Math.max(maxMs - minMs, 1)) * 300;
+  const y = (p) => 44 - p * 42;
+  const d = pts.map((pt, i) => `${i ? "L" : "M"}${x(pt.ms).toFixed(1)},${y(pt.p).toFixed(1)}`).join(" ");
+  svg.innerHTML = `<line x1="0" x2="300" y1="${y(0.9)}" y2="${y(0.9)}" stroke="var(--warn)" stroke-dasharray="3 3" stroke-width="1"/>
+    <path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+}
+
+function on(ev) {
+  if (ev.type === "start") {
+    const t = card(ev.id);
+    const p = ev.params || {};
+    t.q("model").textContent = p.model_id || "?";
+    t.q("cfg").textContent = `${p.commit_strategy || "?"} · ${p.language_code || ev.language || ""} · ${ev.rate / 1000} kHz` + (p.vad_silence_threshold_secs ? ` · silence fallback ${p.vad_silence_threshold_secs}s` : "");
+  } else if (ev.type === "ready") {
+    const t = card(ev.id);
+    if (ev.vadSecs != null && !t.q("cfg").textContent.includes("fallback")) t.q("cfg").textContent += ` · silence fallback ${ev.vadSecs}s`;
+  } else if (ev.type === "partial") {
+    const t = card(ev.id);
+    t.q("text").textContent = ev.text;
+    if (ev.p != null) {
+      t.q("bar").style.width = (ev.p * 100).toFixed(0) + "%";
+      t.q("bar").style.background = ev.p >= 0.9 ? "var(--ok)" : "var(--acc)";
+      t.q("pv").textContent = ev.p.toFixed(2);
+      t.pts.push({ ms: ev.ms, p: ev.p }); spark(t);
+    }
+  } else if (ev.type === "commit") {
+    const t = card(ev.id);
+    const why = ev.p != null && ev.p >= 0.9 ? "turn prediction (p ≥ 0.9)" : "silence fallback / flush";
+    t.q("text").style.display = "none";
+    t.q("final").innerHTML = `<div class="final"><div class="lbl">Final → Cognigy</div><div class="t">${esc(ev.text)}</div>
+      <div class="why">committed ${fmt(ev.sinceLastPartialMs)} after the last transcript update · last p = ${ev.p == null ? "–" : ev.p.toFixed(2)} · likely by ${why}</div></div>`;
+    t.q("state").textContent = "committed"; t.q("state").className = "chip state-done";
+    t.el.classList.remove("live");
+  } else if (ev.type === "error") {
+    const t = card(ev.id);
+    t.q("err").innerHTML = `<div class="err">⚠ ${esc(ev.msg)}</div>`;
+    t.q("state").textContent = "error"; t.q("state").className = "chip state-err";
+  } else if (ev.type === "close") {
+    const t = turns.get(ev.id); if (!t) return;
+    t.el.classList.remove("live");
+    if (t.q("state").textContent === "listening") { t.q("state").textContent = "closed, no speech"; t.q("state").className = "chip"; }
+    t.q("model").insertAdjacentHTML("afterend", `<span class="chip">${ev.audioSecs}s audio</span>`);
+  }
+}
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onopen = () => { document.getElementById("dot").classList.add("on"); document.getElementById("status").textContent = "connected to adapter"; };
+  es.onerror = () => { document.getElementById("dot").classList.remove("on"); document.getElementById("status").textContent = "adapter not reachable, retrying…"; };
+  es.onmessage = (m) => on(JSON.parse(m.data));
+}
+document.getElementById("clear").onclick = () => { turns.clear(); list.innerHTML = '<div class="empty" id="empty">Cleared. Waiting for the next turn…</div>'; };
+connect();
+</script>
+</body>
+</html>
